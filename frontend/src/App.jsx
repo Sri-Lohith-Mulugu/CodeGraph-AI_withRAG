@@ -1,5 +1,7 @@
 import DependencyGraph from './components/DependencyGraph.jsx';
-import React, { useState, useRef, useCallback, useEffect } from 'react';
+import RepoChatDrawer from './components/RepoChatDrawer.jsx';
+import NodeImpactPanel from './components/NodeImpactPanel.jsx';
+import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -7,6 +9,7 @@ import {
   ShieldAlert, LayoutDashboard, GitBranch, Share2,
   Search, Loader2, CheckCircle2, XCircle, Clock,
   FileCode2, AlertTriangle, ChevronRight, Zap, Download,
+  MessageSquareCode, GitFork, Sparkles, Square
 } from 'lucide-react';
 
 // ─── 1. Constants & Configurations (Must be at the top) ──────────────────────
@@ -228,7 +231,7 @@ function parseSummaryParagraphs(summary) {
   return sections;
 }
 
-function SummaryTab({ summary }) {
+const SummaryTab = React.memo(function SummaryTab({ summary }) {
   const sections = parseSummaryParagraphs(summary);
   const hasStructured = sections.length >= 4 && sections.every(s => s.content && s.content.length > 30);
 
@@ -302,11 +305,75 @@ function SummaryTab({ summary }) {
       )}
     </div>
   );
-}
+});
 
-function SecurityTab({ vulnerabilities = [], severityCounts = {} }) {
+const SecurityTab = React.memo(function SecurityTab({
+  vulnerabilities = [],
+  severityCounts = {},
+  repoId,
+  repoUrl,
+  onVulnerabilityUpdate
+}) {
   const order = ['critical', 'high', 'medium', 'low'];
-  const sorted = [...vulnerabilities].sort((a, b) => order.indexOf(a.severity?.toLowerCase()) - order.indexOf(b.severity?.toLowerCase()));
+  const sorted = useMemo(
+    () =>
+      vulnerabilities
+        .map((v, originalIndex) => ({ ...v, originalIndex }))
+        .sort((a, b) => order.indexOf(a.severity?.toLowerCase()) - order.indexOf(b.severity?.toLowerCase())),
+    [vulnerabilities]
+  );
+
+  const [fixingKey, setFixingKey] = useState(null);
+  const [fixErrors, setFixErrors] = useState({});
+  const abortRef = useRef(null);
+
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
+
+  const handleStopFix = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }, []);
+
+  const handleGenerateFix = useCallback(async (vuln, cardKey) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setFixingKey(cardKey);
+    setFixErrors(prev => ({ ...prev, [cardKey]: '' }));
+
+    try {
+      const res = await axios.post(
+        'http://localhost:5000/api/security/fix',
+        {
+          vulnerability: vuln,
+          repoId,
+          repoPath: repoUrl
+        },
+        { signal: controller.signal }
+      );
+      onVulnerabilityUpdate?.(vuln.originalIndex, {
+        recommendation: res.data.fix,
+        graphImpact: res.data.graphImpact || vuln.graphImpact,
+        aiGenerated: true,
+        modelUsed: res.data.modelUsed
+      });
+    } catch (err) {
+      if (axios.isCancel(err) || err.name === 'CanceledError' || err.code === 'ERR_CANCELED') {
+        setFixErrors(prev => ({ ...prev, [cardKey]: 'Fix generation stopped.' }));
+      } else {
+        setFixErrors(prev => ({ ...prev, [cardKey]: err.response?.data?.error || 'Failed to generate AI fix.' }));
+      }
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+      setFixingKey(null);
+    }
+  }, [repoId, repoUrl, onVulnerabilityUpdate]);
+
   return (
     <div className="animate-fade-in p-6 md:p-8">
       <div className="flex items-center justify-between mb-6">
@@ -315,40 +382,86 @@ function SecurityTab({ vulnerabilities = [], severityCounts = {} }) {
           <h3 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>Vulnerability Assessment</h3>
         </div>
         <div className="flex gap-2">
+          {severityCounts.critical > 0 && <span className="badge badge-critical">{severityCounts.critical} CRITICAL</span>}
           {severityCounts.high > 0 && <span className="badge badge-high">{severityCounts.high} HIGH</span>}
           {severityCounts.medium > 0 && <span className="badge badge-medium">{severityCounts.medium} MEDIUM</span>}
           {severityCounts.low > 0 && <span className="badge badge-low">{severityCounts.low} LOW</span>}
         </div>
       </div>
       <div className="space-y-4">
-        {sorted.map((v, i) => (
-          <div key={i} className={`vuln-card ${severityColor(v.severity)}`}>
-            <div className="flex justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <div className={`w-3 h-3 rounded-full ${v.severity?.toLowerCase() === 'high' ? 'bg-red-500' : v.severity?.toLowerCase() === 'medium' ? 'bg-orange-500' : 'bg-yellow-500'}`} />
-                <h4 className="font-bold text-gray-100">{v.title}</h4>
+        {sorted.map((v, i) => {
+          const cardKey = `${v.ruleId || v.title}-${v.file || i}-${v.originalIndex}`;
+          const isFixing = fixingKey === cardKey;
+          return (
+            <div key={cardKey} className={`vuln-card ${severityColor(v.severity)}`}>
+              <div className="flex justify-between mb-3 gap-2">
+                <div className="flex items-center gap-2">
+                  <div className={`w-3 h-3 rounded-full ${v.severity?.toLowerCase() === 'critical' || v.severity?.toLowerCase() === 'high' ? 'bg-red-500' : v.severity?.toLowerCase() === 'medium' ? 'bg-orange-500' : 'bg-yellow-500'}`} />
+                  <h4 className="font-bold text-gray-100">{v.title}</h4>
+                </div>
+                <span className={`badge ${badgeClass(v.severity)}`}>{v.severity}</span>
               </div>
-              <span className={`badge ${badgeClass(v.severity)}`}>{v.severity}</span>
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] mb-4 text-gray-500 font-mono">
-              <FileCode2 size={12} /> {v.file}
-            </div>
-            <div className="p-4 bg-green-500/5 border border-green-500/20 rounded-xl">
-              <div className="flex items-center gap-2 text-xs font-black text-green-400 uppercase tracking-tighter mb-2">
-                <Zap size={14} fill="currentColor" /> FIX
+              <div className="flex items-center justify-between gap-2 text-[11px] mb-4 text-gray-500 font-mono flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="flex items-center gap-1.5"><FileCode2 size={12} /> {v.file}</span>
+                  {v.graphImpact && (v.graphImpact.upstreamCallers?.length > 0 || v.graphImpact.downstreamDeps?.length > 0) && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-[10px]">
+                      <GitFork size={10} />
+                      {v.graphImpact.upstreamCallers?.length || 0} callers · {v.graphImpact.downstreamDeps?.length || 0} deps
+                    </span>
+                  )}
+                </div>
+
+                {v.file && v.file !== 'N/A' && (
+                  isFixing ? (
+                    <button
+                      onClick={handleStopFix}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-200 font-sans text-[11px] font-bold transition-colors"
+                    >
+                      <Loader2 size={11} className="animate-spin" />
+                      <Square size={9} fill="currentColor" /> Stop
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => handleGenerateFix(v, cardKey)}
+                      disabled={Boolean(fixingKey)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/30 text-indigo-200 font-sans text-[11px] font-bold transition-colors disabled:opacity-50"
+                    >
+                      <Sparkles size={11} />
+                      {v.aiGenerated ? 'Regenerate AI Fix' : 'Generate AI Fix'}
+                    </button>
+                  )
+                )}
               </div>
-              <p className="text-sm text-green-200/80 leading-relaxed">
-                {v.recommendation}
-              </p>
+
+              {fixErrors[cardKey] && (
+                <div className="mb-3 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+                  {fixErrors[cardKey]}
+                </div>
+              )}
+
+              <div className="p-4 bg-green-500/5 border border-green-500/20 rounded-xl">
+                <div className="flex items-center justify-between gap-2 text-xs font-black text-green-400 uppercase tracking-tighter mb-2">
+                  <span className="flex items-center gap-2"><Zap size={14} fill="currentColor" /> FIX</span>
+                  {v.aiGenerated && (
+                    <span className="text-[10px] font-mono normal-case tracking-normal px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300">
+                      GraphRAG Fix{v.modelUsed ? ` · ${v.modelUsed}` : ''}
+                    </span>
+                  )}
+                </div>
+                <div className="md-body text-sm text-green-200/80 leading-relaxed">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{v.recommendation}</ReactMarkdown>
+                </div>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
-}
+});
 
-function ArchitectureTab({ architecture }) {
+const ArchitectureTab = React.memo(function ArchitectureTab({ architecture }) {
   return (
     <div className="animate-fade-in p-6 md:p-8">
       <div className="flex items-center gap-2 mb-6">
@@ -360,9 +473,20 @@ function ArchitectureTab({ architecture }) {
       </div>
     </div>
   );
-}
+});
 
-function GraphTab({ graph }) {
+const GraphTab = React.memo(function GraphTab({ graph, repoId, repoUrl }) {
+  const [selectedNode, setSelectedNode] = useState(null);
+
+  const handleSelectFileById = useCallback((fileId) => {
+    const match = (graph?.nodes || []).find(n => n.id === fileId);
+    setSelectedNode(match || { id: fileId, name: fileId, complexity: 1, level: 0 });
+  }, [graph]);
+
+  const handleClearNode = useCallback(() => {
+    setSelectedNode(null);
+  }, []);
+
   return (
     <div className="animate-fade-in p-6 md:p-8">
       <div className="flex items-center justify-between mb-6">
@@ -374,36 +498,68 @@ function GraphTab({ graph }) {
           <Share2 size={12} /> {graph?.nodes?.length || 0} nodes · {graph?.links?.length || 0} links
         </div>
       </div>
-      <DependencyGraph data={graph} />
+      <DependencyGraph
+        data={graph}
+        selectedNodeId={selectedNode?.id || null}
+        onNodeSelect={setSelectedNode}
+      />
       <div className="mt-4 text-center text-[10px] text-gray-500">
-        Nodes represent files · Lines represent imports · Drag nodes to interact with the physics
+        Nodes represent files · Lines represent imports · Click any node for GraphRAG Explain & Impact Analysis · Drag nodes to interact
       </div>
+      <NodeImpactPanel
+        selectedNode={selectedNode}
+        repoId={repoId}
+        repoUrl={repoUrl}
+        onSelectFile={handleSelectFileById}
+        onClear={handleClearNode}
+      />
     </div>
   );
-}
+});
 
 // ─── 4. Main App Component ───────────────────────────────────────────────────
 
 export default function App() {
   const [repoUrl, setRepoUrl] = useState('');
+  const [scannedRepoUrl, setScannedRepoUrl] = useState('');
   const [loading, setLoading] = useState(false);
   const [auditData, setAuditData] = useState(null);
   const [activeTab, setActiveTab] = useState('summary');
   const [error, setError] = useState('');
+  const [chatOpen, setChatOpen] = useState(false);
+  const [ragStatus, setRagStatus] = useState(null);
 
   const inputType = detectInputType(repoUrl);
 
   const handleAudit = useCallback(async () => {
-    if (!repoUrl.trim() || inputType === 'invalid') return;
-    setLoading(true); setError(''); setAuditData(null);
+    const trimmed = repoUrl.trim();
+    if (!trimmed || inputType === 'invalid') return;
+    setLoading(true); setError(''); setAuditData(null); setRagStatus(null);
     try {
-      const res = await axios.post('http://localhost:5000/api/audit', { repoUrl: repoUrl.trim() });
+      const res = await axios.post('http://localhost:5000/api/audit', { repoUrl: trimmed });
+      setScannedRepoUrl(trimmed);
       setAuditData(res.data);
       setActiveTab('summary');
     } catch (err) {
       setError(err.response?.data?.error || 'Backend Connection Failed');
     } finally { setLoading(false); }
   }, [repoUrl, inputType]);
+
+  const handleOpenChat = useCallback(() => setChatOpen(true), []);
+  const handleCloseChat = useCallback(() => setChatOpen(false), []);
+  const handleStatusChange = useCallback((nextStatus) => setRagStatus(nextStatus), []);
+
+  const handleVulnerabilityUpdate = useCallback((index, patch) => {
+    setAuditData(prev => {
+      if (!prev || !Array.isArray(prev.vulnerabilities)) return prev;
+      const updated = prev.vulnerabilities.map((item, idx) =>
+        idx === index ? { ...item, ...patch } : item
+      );
+      return { ...prev, vulnerabilities: updated };
+    });
+  }, []);
+
+  const graphData = useMemo(() => auditData?.graph || null, [auditData?.graph]);
 
   return (
     <div className="min-h-screen bg-animated p-8">
@@ -442,7 +598,7 @@ export default function App() {
                   <div className="text-[10px] font-bold tracking-widest text-indigo-400 uppercase mb-1">Active Project</div>
                   <h2 className="text-3xl font-black text-white">{auditData.projectName}</h2>
                 </div>
-                <div className="flex gap-4">
+                <div className="flex flex-wrap gap-3 items-center">
                   <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 rounded-lg border border-white/10">
                     <FileCode2 size={14} className="text-indigo-400" />
                     <span className="text-xs font-bold text-gray-300">{auditData.fileCount} files</span>
@@ -455,6 +611,15 @@ export default function App() {
                     <Clock size={14} className="text-cyan-400" />
                     <span className="text-xs font-bold text-gray-300">{new Date(auditData.lastScanned).toLocaleTimeString()}</span>
                   </div>
+                  <button
+                    onClick={handleOpenChat}
+                    className="btn-glow flex items-center gap-2 px-4 py-2 rounded-lg text-xs"
+                  >
+                    <MessageSquareCode size={14} />
+                    Ask Repo AI
+                    {ragStatus?.indexing && <span className="text-[10px] opacity-85">(Indexing...)</span>}
+                    {ragStatus?.ready && <span className="w-2 h-2 rounded-full bg-emerald-400" />}
+                  </button>
                   <button
                     className="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg border border-white/10 text-xs font-bold transition-all"
                     onClick={() => {
@@ -500,9 +665,24 @@ export default function App() {
 
             <div className="min-h-[400px]">
               {activeTab === 'summary' && <SummaryTab summary={auditData.projectSummary} />}
-              {activeTab === 'security' && <SecurityTab vulnerabilities={auditData.vulnerabilities} severityCounts={auditData.severityCounts} />}
+              {activeTab === 'security' && (
+                <SecurityTab
+                  vulnerabilities={auditData.vulnerabilities}
+                  severityCounts={auditData.severityCounts}
+                  repoId={auditData.repoId}
+                  repoUrl={scannedRepoUrl}
+                  onVulnerabilityUpdate={handleVulnerabilityUpdate}
+                />
+              )}
               {activeTab === 'arch' && <ArchitectureTab architecture={auditData.architecture} />}
-              {activeTab === 'graph' && <GraphTab key={auditData.lastScanned} graph={auditData.graph} />}
+              {activeTab === 'graph' && (
+                <GraphTab
+                  key={auditData.lastScanned}
+                  graph={graphData}
+                  repoId={auditData.repoId}
+                  repoUrl={scannedRepoUrl}
+                />
+              )}
             </div>
 
             <div className="px-6 py-3 bg-black/40 border-t border-white/10 flex justify-between items-center">
@@ -516,6 +696,17 @@ export default function App() {
           </div>
         )}
       </div>
+
+      {auditData && !loading && (
+        <RepoChatDrawer
+          isOpen={chatOpen}
+          onClose={handleCloseChat}
+          repoId={auditData.repoId}
+          repoUrl={scannedRepoUrl}
+          projectName={auditData.projectName}
+          onStatusChange={handleStatusChange}
+        />
+      )}
     </div>
   );
 }

@@ -11,13 +11,16 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@babel/parser": "^7.29.3",
     "@google/generative-ai": "^0.24.1",
     "adm-zip": "^0.5.17",
     "axios": "^1.16.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.7.6",
     "madge": "^8.0.0",
-    "mongoose": "^9.6.1"
+    "mongoose": "^9.6.1",
+    "vectra": "^0.15.0"
   }
 }

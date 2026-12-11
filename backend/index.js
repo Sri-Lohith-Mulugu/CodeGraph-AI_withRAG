@@ -1,17 +1,31 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const rateLimit = require('express-rate-limit');
 const path = require('path');
 const fs = require('fs');
 
 const { crawlRepository } = require('./crawler');
-const { runSecurityScan } = require('./securityScanner');
+const { runSecurityScan, generateVulnerabilityFix } = require('./securityScanner');
 const { analyzeArchitecture } = require('./architectureAnalyzer');
 const { generateGraph } = require('./graph');
+const { prepareRepoData, indexPreparedRepo, getRagStatus } = require('./ragIndex');
+const { queryRepository, explainNode } = require('./ragService');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+const apiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 200,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => req.path === '/rag/status' || req.originalUrl.startsWith('/api/rag/status'),
+    message: { error: 'Too many API requests, please try again later.' }
+});
+
+app.use('/api/', apiLimiter);
 
 app.post('/api/audit', async (req, res) => {
     const { repoUrl } = req.body;
@@ -31,24 +45,50 @@ app.post('/api/audit', async (req, res) => {
         }
         console.log(`📂 Working Directory: ${repoPath}`);
 
-        // 2. Run all analyses sequentially to avoid overloading local AI
+        // 2. Build dependency graph & AST chunks first so SAST and GraphRAG share 1-hop context
         console.log("🔍 Analysis started...");
-        
+
+        let graphData = { nodes: [], links: [] };
+        try { graphData = await generateGraph(repoPath); } catch (e) { console.error("❌ Graph Error:", e.message); }
+
+        let preparedRag = null;
+        try {
+            preparedRag = prepareRepoData(repoPath, { repoSource: repoUrl, graphData });
+        } catch (e) {
+            console.error("⚠️ GraphRAG Prep Error:", e.message);
+        }
+
         let securityResults = { vulnerabilities: [] };
-        try { securityResults = await runSecurityScan(repoPath); } catch (e) { console.error("❌ Security Error:", e.message); }
+        try {
+            securityResults = await runSecurityScan(repoPath, {
+                repoId: preparedRag?.repoId,
+                graphData
+            });
+        } catch (e) { console.error("❌ Security Error:", e.message); }
         
         let archResults = { techStack: ["Unknown"], analysis: "Analysis failed", structure: "" };
         try { archResults = await analyzeArchitecture(repoPath); } catch (e) { console.error("❌ Arch Error:", e.message); }
-        
-        let graphData = { nodes: [], links: [] };
-        try { graphData = await generateGraph(repoPath); } catch (e) { console.error("❌ Graph Error:", e.message); }
+
+        const projectName = archResults.projectName || path.basename(repoUrl);
+
+        // Kick off vector indexing in the background after llama3 steps complete
+        if (preparedRag) {
+            indexPreparedRepo({
+                repoId: preparedRag.repoId,
+                repoSource: repoUrl,
+                projectName,
+                chunkResult: preparedRag.chunkResult,
+                graphData
+            }).catch(e => console.error("❌ Background GraphRAG Indexing Error:", e.message));
+        }
 
         console.log("✅ All analyses complete.");
         console.log(`📊 Stats: ${securityResults.vulnerabilities?.length || 0} vulns, ${graphData?.nodes?.length || 0} nodes, ${archResults.structure?.length || 0} chars of architecture.`);
 
         // 3. Send combined results
         res.json({
-            projectName: archResults.projectName || path.basename(repoUrl),
+            repoId: preparedRag?.repoId || null,
+            projectName,
             techStack: archResults.techStack || ["Python", "JavaScript"],
             fileCount: graphData?.nodes?.length || 0,
             vulnerabilities: securityResults.vulnerabilities || [],
@@ -90,6 +130,103 @@ app.post('/api/audit', async (req, res) => {
         }
         
         res.status(500).json({ error: error.message });
+    }
+});
+
+// ─── GraphRAG Endpoints ──────────────────────────────────────────────────────
+
+app.get('/api/rag/status', async (req, res) => {
+    try {
+        const repoIdentifier = req.query.repoId || req.query.repoPath || null;
+        const status = await getRagStatus(repoIdentifier);
+        res.json(status);
+    } catch (error) {
+        console.error('❌ RAG Status Error:', error.message);
+        res.status(500).json({
+            ready: false,
+            indexing: false,
+            chunkCount: 0,
+            modelAvailable: false,
+            error: error.message
+        });
+    }
+});
+
+app.post('/api/rag/query', async (req, res) => {
+    const controller = new AbortController();
+    res.on('close', () => {
+        if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+        const { question, repoId, repoPath } = req.body || {};
+        const result = await queryRepository({ question, repoId, repoPath, signal: controller.signal });
+        if (res.writableEnded) return;
+        if (!result.ok) {
+            return res.status(result.status || 400).json({ error: result.error, canceled: Boolean(result.canceled) });
+        }
+        return res.json({
+            answer: result.answer,
+            sources: result.sources,
+            graphContext: result.graphContext,
+            estimatedTokens: result.estimatedTokens,
+            modelUsed: result.modelUsed,
+            repoId: result.repoId
+        });
+    } catch (error) {
+        console.error('❌ RAG Query Error:', error.message);
+        if (!res.writableEnded) {
+            return res.status(500).json({ error: error.message });
+        }
+    }
+});
+
+app.post('/api/rag/node-explain', async (req, res) => {
+    const controller = new AbortController();
+    res.on('close', () => {
+        if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+        const { nodeId, filePath, repoId, repoPath } = req.body || {};
+        const result = await explainNode({ nodeId, filePath, repoId, repoPath, signal: controller.signal });
+        if (res.writableEnded) return;
+        if (!result.ok) {
+            return res.status(result.status || 400).json({ error: result.error, canceled: Boolean(result.canceled) });
+        }
+        return res.json(result);
+    } catch (error) {
+        console.error('❌ RAG Node Explain Error:', error.message);
+        if (!res.writableEnded) {
+            return res.status(500).json({ error: error.message });
+        }
+    }
+});
+
+app.post('/api/security/fix', async (req, res) => {
+    const controller = new AbortController();
+    res.on('close', () => {
+        if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+        const { vulnerability, repoId, repoPath } = req.body || {};
+        const result = await generateVulnerabilityFix({
+            vulnerability,
+            repoId,
+            repoPath,
+            signal: controller.signal
+        });
+        if (res.writableEnded) return;
+        if (!result.ok) {
+            return res.status(result.status || 400).json({ error: result.error, canceled: Boolean(result.canceled) });
+        }
+        return res.json(result);
+    } catch (error) {
+        console.error('❌ Security Fix Error:', error.message);
+        if (!res.writableEnded) {
+            return res.status(500).json({ error: error.message });
+        }
     }
 });
 

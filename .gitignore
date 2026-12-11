@@ -5,3 +5,5 @@ __pycache__/
 *.pyc
 temp/
 .DS_Store
+.codegraph-rag/
+backend/.codegraph-rag/

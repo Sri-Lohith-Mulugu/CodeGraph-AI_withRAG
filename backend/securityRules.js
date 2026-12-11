@@ -36,6 +36,7 @@ const securityRules = [
     id: 'INSECURE_MODEL_LOADING',
     category: 'ML Model Security',
     severity: 'HIGH',
+    extensions: ['.py', '.ipynb'],
     pattern: /torch\.load\s*\(|pickle\.load\s*\(|np\.load\s*\(/i,
     description: 'Model loading without validation. PyTorch/NumPy deserialization can execute arbitrary code.',
     fix: 'Use torch.load(..., map_location=..., weights_only=True) or validate model sources before loading.'
@@ -68,7 +69,8 @@ const securityRules = [
     id: 'TENSOR_SHAPE_MISMATCH',
     category: 'ML Pipeline',
     severity: 'MEDIUM',
-    pattern: /\.reshape\(|\.view\(|\(.*,.*\)|input_shape|output_shape/i,
+    extensions: ['.py', '.ipynb'],
+    pattern: /\.reshape\(|\.view\(|input_shape|output_shape/i,
     description: 'Potential tensor shape issues that could cause runtime failures or incorrect inferences.',
     fix: 'Add shape validation and assertions before model inference to catch dimension mismatches early.'
   },
@@ -76,6 +78,7 @@ const securityRules = [
     id: 'GPU_MEMORY_LEAK',
     category: 'ML Performance',
     severity: 'MEDIUM',
+    extensions: ['.py', '.ipynb'],
     pattern: /\.cuda\(|\.to\(device|torch\.device|\.gpu/i,
     description: 'GPU operations detected without explicit memory cleanup.',
     fix: 'Use torch.cuda.empty_cache(), context managers, or properly detach tensors after inference.'
