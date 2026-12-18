@@ -133,22 +133,24 @@ Grounded answer with [filePath:startLine-endLine] citations
 ```
 CodeGraph-AI_withRAG/
 │
-├── backend/                    # Node.js + Express backend
-│   ├── index.js                # Server entry point & API routes
-│   ├── crawler.js              # Repository file system crawler
-│   ├── architectureAnalyzer.js # Architecture tier mapping
-│   ├── graph.js                # Dependency graph builder
-│   ├── securityScanner.js      # SAST detection + context-aware AI fixes
-│   ├── securityRules.js        # Security rule definitions
-│   ├── ragChunker.js           # Tree-sitter semantic AST chunking
-│   ├── ragIndex.js             # Vectra index + SHA-256 incremental cache
-│   ├── ragRetriever.js         # Hybrid vector + 1-hop graph retrieval
-│   ├── ragService.js           # Grounded generation with citations (Ollama)
+├── start.bat                    # One-click startup script (Windows)
+│
+├── backend/                     # Node.js + Express backend
+│   ├── index.js                 # Server entry point & API routes
+│   ├── crawler.js               # Repository file system crawler
+│   ├── architectureAnalyzer.js  # Architecture tier mapping
+│   ├── graph.js                 # Dependency graph builder
+│   ├── securityScanner.js       # SAST detection + context-aware AI fixes
+│   ├── securityRules.js         # Security rule definitions
+│   ├── ragChunker.js            # Tree-sitter semantic AST chunking
+│   ├── ragIndex.js              # Vectra index + SHA-256 incremental cache
+│   ├── ragRetriever.js          # Hybrid vector + 1-hop graph retrieval
+│   ├── ragService.js            # Grounded generation with citations (Ollama)
 │   └── package.json
 │
-├── frontend/                   # React.js + Tailwind CSS frontend
+├── frontend/                    # React.js + Tailwind CSS frontend
 │   ├── src/
-│   │   ├── App.jsx             # Main dashboard component
+│   │   ├── App.jsx              # Main dashboard component
 │   │   ├── components/
 │   │   │   ├── DependencyGraph.jsx  # Interactive force-directed file graph
 │   │   │   ├── RepoChatDrawer.jsx   # Chat with the codebase (GraphRAG)
@@ -157,7 +159,7 @@ CodeGraph-AI_withRAG/
 │   ├── public/
 │   └── package.json
 │
-├── screenshots/                # Demo output screenshots
+├── screenshots/                 # Demo output screenshots
 │   ├── summary.png
 │   ├── security.png
 │   ├── architecture.png
@@ -171,42 +173,41 @@ CodeGraph-AI_withRAG/
 ## ⚙️ Installation & Setup
 
 ### Prerequisites
-- Node.js v18+
-- Ollama (for local embeddings and LLM inference)
+- Windows
+- Node.js v18+ (includes npm)
+- Ollama installed from [ollama.com](https://ollama.com)
 
 > No MongoDB, Python or paid API keys required.
 
 ### 1. Clone the repository
+
 ```bash
 git clone https://github.com/Sri-Lohith-Mulugu/CodeGraph-AI_withRAG.git
 cd CodeGraph-AI_withRAG
 ```
 
-### 2. Install Ollama & pull the models
-```bash
-# Install from https://ollama.com
-ollama pull nomic-embed-text
-ollama pull qwen2.5-coder:3b
+### 2. Run the startup file
+
+After cloning the repository, double-click **`start.bat`** in the project root.
+
+Alternatively, run it from Command Prompt:
+
+```bat
+start.bat
 ```
 
-### 3. Start the backend
-```bash
-cd backend
-npm install
-npm start
-```
+The startup file automatically:
+- Starts the Ollama service.
+- Downloads the required Ollama models (`nomic-embed-text` and `qwen2.5-coder:3b`).
+- Installs backend and frontend npm dependencies.
+- Starts the backend and frontend development servers.
+- Opens the application in your default browser.
 
-### 4. Start the frontend
-```bash
-cd frontend
-npm install
-npm run dev
-```
+Open the application at:
 
-### 5. Open in browser
-```
-http://localhost:5173
-```
+**http://localhost:5173**
+
+> **First launch:** Model downloads and dependency installation may take some time. Keep the terminal windows open while using the application.
 
 ---
 
@@ -265,4 +266,3 @@ The primary technical challenge was making deep repository intelligence fast eno
 ## 📄 License
 
 This project is for educational and personal use.
-
