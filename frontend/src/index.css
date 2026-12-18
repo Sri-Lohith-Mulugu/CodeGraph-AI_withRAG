@@ -1,6 +1,77 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Repository terminal */
+.repository-terminal {
+  overflow: hidden;
+  border: 1px solid rgba(129, 140, 248, 0.28);
+  border-radius: 18px;
+  background: #0b1222;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28), 0 0 32px rgba(99, 102, 241, 0.08);
+}
+.terminal-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 20px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  background: linear-gradient(110deg, #182139, #101a2c);
+  color: #a5b4cc;
+  font: 600 12px 'Fira Code', monospace;
+}
+.terminal-lights { display: flex; gap: 6px; }
+.terminal-lights i, .terminal-indicator i { width: 10px; height: 10px; border-radius: 50%; }
+.terminal-lights i:nth-child(1) { background: #fb7185; }
+.terminal-lights i:nth-child(2) { background: #fbbf24; }
+.terminal-lights i:nth-child(3) { background: #34d399; }
+.terminal-indicator { display: flex; align-items: center; gap: 6px; margin-left: auto; color: #6ee7b7; font-size: 11px; }
+.terminal-indicator i { width: 7px; height: 7px; background: #34d399; box-shadow: 0 0 9px #34d39980; }
+.terminal-content {
+  padding: 22px;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.09) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.terminal-caption { color: #8192ae; font: 600 10px 'Fira Code', monospace; letter-spacing: 0.15em; text-transform: uppercase; margin-bottom: 10px; }
+.terminal-prompt { display: block; color: #cbd5e1; font: 500 13px 'Fira Code', monospace; margin-bottom: 10px; }
+.terminal-prompt span { color: #67e8f9; margin-right: 5px; }
+.terminal-input-row { display: flex; gap: 10px; }
+.terminal-input {
+  min-width: 0;
+  flex: 1;
+  padding: 13px 15px;
+  border: 1px solid #293753;
+  border-radius: 10px;
+  background: #080f1e;
+  color: #e2e8f0;
+  font: 14px 'Fira Code', monospace;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.terminal-input::placeholder { color: #64748b; }
+.terminal-input:focus { border-color: #818cf8; box-shadow: 0 0 0 3px #6366f126; }
+.terminal-submit {
+  padding: 12px 20px;
+  border: 1px solid #818cf8;
+  border-radius: 10px;
+  background: linear-gradient(120deg, #4f46e5, #2563eb);
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 0.2s;
+}
+.terminal-submit span { margin-left: 5px; opacity: 0.8; }
+.terminal-submit:hover:not(:disabled) { filter: brightness(1.2); }
+.terminal-submit:focus-visible { outline: 2px solid #67e8f9; outline-offset: 3px; }
+.terminal-submit:disabled { opacity: 0.55; cursor: not-allowed; }
+.terminal-hint { margin-top: 10px; color: #94a3b8; font-size: 12px; }
+@media (max-width: 560px) {
+  .terminal-titlebar { gap: 10px; padding: 12px; }
+  .terminal-content { padding: 15px; }
+  .terminal-input-row { flex-direction: column; }
+  .terminal-submit { width: 100%; }
+}
 /* Fonts loaded via index.html <link> tags (Inter + Fira Code) */
 
 /* ── Design Tokens ────────────────────────────────────────── */

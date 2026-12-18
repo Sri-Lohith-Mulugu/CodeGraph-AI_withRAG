@@ -572,20 +572,34 @@ export default function App() {
           <p className="text-gray-400">Professional Repository Audit Oracle</p>
         </header>
 
-        <div className="glass p-6 mb-8 rounded-2xl">
-          <div className="flex gap-3">
+        <section className="repository-terminal mb-8" aria-label="Repository input">
+          <div className="terminal-titlebar">
+            <div className="terminal-lights" aria-hidden="true"><i /><i /><i /></div>
+            <span>CodeGraph workspace</span>
+            <span className="terminal-indicator"><i /> Ready</span>
+          </div>
+          <form className="terminal-content" onSubmit={e => { e.preventDefault(); if (!loading) handleAudit(); }}>
+            <div className="terminal-caption">Repository input</div>
+            <label className="terminal-prompt" htmlFor="repository-path">
+              <span aria-hidden="true">❯</span> GitHub URL or local path
+            </label>
+            <div className="terminal-input-row">
             <input
-              className="input-dark flex-1 rounded-xl p-4"
+              id="repository-path"
+              className="terminal-input"
               value={repoUrl}
               onChange={e => setRepoUrl(e.target.value)}
-              placeholder="Enter GitHub URL or Local Path..."
-              onKeyDown={e => e.key === 'Enter' && handleAudit()}
+              placeholder="https://github.com/owner/repository"
+              autoComplete="off"
+              spellCheck={false}
             />
-            <button onClick={handleAudit} disabled={loading} className="btn-glow px-8 rounded-xl font-bold">
-              {loading ? 'Analyzing...' : 'Run Audit'}
+            <button type="submit" disabled={loading || !repoUrl.trim() || inputType === 'invalid'} className="terminal-submit">
+              {loading ? 'Analyzing...' : 'Run Audit'} <span aria-hidden="true">↵</span>
             </button>
-          </div>
-        </div>
+            </div>
+            <p className="terminal-hint">Enter a GitHub repository URL or a path on your computer.</p>
+          </form>
+        </section>
 
         {error && <div className="p-4 mb-6 bg-red-500/20 border border-red-500/50 rounded-xl text-red-200">{error}</div>}
         {loading && <LoadingScreen />}
